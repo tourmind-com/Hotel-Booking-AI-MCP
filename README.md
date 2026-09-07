@@ -47,7 +47,7 @@ The ToC variant differs only where the product differs:
 | Connection authentication | Public connection; no headers |
 | Discovery and availability | Public; no `user_key` required |
 | Booking and order operations | Require `user_key` from `user_key.txt` |
-| Read-only `web_url` | Optional anonymous result returned by hotel-search or room-rate tools; no sign-in required |
+| Read-only `web_url` | Optional anonymous result returned by hotel-search or room-rate tools; no sign-in required; the companion Skill localizes the result-page URL to the user's language |
 
 The MCP service provides stable hotel tools, including `batch_query_room_rates` for partial-success live-rate retrieval across up to 20 hotels. Search, single/batch rate, availability, and booking tools support repeated per-room adult/child occupancy. The local Skill defines the current user workflow and can evolve independently as search, ranking, price verification, booking, and display strategies improve.
 

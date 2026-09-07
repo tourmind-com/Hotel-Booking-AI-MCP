@@ -56,6 +56,12 @@ query_booking / cancel_booking
 
 The Agent must send `search_hotels.lowest_price` and `highest_price` as CNY totals for the entire stay across all requested rooms, never as nightly values. It must not quote `search_hotels.min_price` as a live bookable price. For multiple candidates it uses `batch_query_room_rates`, with no more than 20 hotel IDs per call and no more than three concurrent batch calls; it uses `query_room_rates` when only one hotel needs rates. It must use the latest `check_room_availability` result when creating a booking. Search, live-rate, availability, and booking tools share the repeated per-room occupancy fields `adults`, `children`, `children_ages`, and `room_count`. Before `create_booking`, the Agent must present the companion Skill's final booking-confirmation template and receive explicit confirmation. The template includes per-room adult/child occupancy, children's ages, check-in/out times from `get_hotel_detail`, any explicit `hotel.fees.mandatory` disclosure, the tax notice and the 7×24 customer-service contact.
 
+## Result-page URL language handoff
+
+Hotel-list and hotel-detail tools may return `data.web_url` with the default locale path `/zh-CN/skills/access`. Before showing the link, the companion Skill selects the locale from the user's current request language or explicitly requested response language: Chinese `zh-CN`, English `en-US`, Japanese `ja`, Korean `ko`, Spanish `es`, Arabic `ar`, and `en-US` for every other language.
+
+The Agent replaces only that locale path segment. It preserves the scheme, host, remaining path, query string, parameter order, and the complete opaque URL fragment or access ticket exactly. If the expected locale segment is absent, it leaves the returned URL unchanged. The server must keep the same access ticket valid when only this supported locale path segment changes.
+
 ## Skill version flow
 
 The installed `SKILL.md` declares one version in YAML frontmatter:
