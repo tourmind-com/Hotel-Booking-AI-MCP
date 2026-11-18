@@ -7,7 +7,7 @@
     "url": "https://github.com/tourmind-com/Hotel-Booking-AI-MCP",
     "source": "github"
   },
-  "version": "1.0.8",
+  "version": "1.1.0",
   "remotes": [
     {
       "type": "streamable-http",

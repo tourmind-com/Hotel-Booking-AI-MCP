@@ -17,7 +17,7 @@ Use the public production endpoint without connection headers:
 }
 ```
 
-The MCP connection is public and contains only the endpoint and transport type. Do not add bearer credentials, `user_key`, or the Hotel Booking AI Skill version to connection headers. The Agent supplies `user_key` only to authenticated order tools as described by the companion Skill.
+The MCP connection is public and contains only the endpoint and transport type. Do not add bearer credentials, `user_key`, or the Hotel Booking AI Skill version to connection headers. Coupon and order tools require `user_key` in tool arguments. For a signed-in personal account, pass its stored `user_key` as a tool argument on every `search_hotels`, `query_room_rates`, `batch_query_room_rates`, and `check_room_availability` call, including when the user declines coupons. Omit it when signed out. The public `check_skill_update` tool takes only `current_version`.
 
 ## User-visible tools
 
@@ -30,6 +30,7 @@ The MCP connection is public and contains only the endpoint and transport type. 
 | `query_room_rates` | Read | Get live room products, rates, meals, and cancellation terms |
 | `batch_query_room_rates` | Read | Get live room products for up to 20 hotels with partial-success results |
 | `check_room_availability` | Read | Recheck the selected room and price before booking |
+| `query_available_coupons` | Coupon entitlement / preview | Query eligible coupons and post-coupon room charges; may issue entitlement, but does not reserve quota |
 | `create_booking` | Write | Create a booking after explicit confirmation |
 | `query_booking` | Read | Query an order by `agent_ref_id` |
 | `cancel_booking` | Destructive write | Cancel an exact order after explicit confirmation |
@@ -42,19 +43,49 @@ Update check, only when due:
 check_skill_update(current_version)
 
 Hotel discovery:
-search_location → search_hotels → batch_query_room_rates → get_hotel_detail
+search_location → search_hotels → batch_query_room_rates → when signed in and using coupons, verify and preview each comparable quote → apply price criteria and display hotel details
 
 Booking:
-query_room_rates or batch_query_room_rates → check_room_availability → final booking-confirmation template → create_booking
+check_room_availability → signed in: refresh coupon preview unless declined; signed out: show the pre-coupon quote → final confirmation → obtain key if needed, recheck and reconfirm changes → create_booking
 
 Payment:
-create_booking → pay_order
+create_booking → query_booking → payment-method confirmation → pay_order
 
 Order management:
 query_booking / cancel_booking
 ```
 
-The Agent must send `search_hotels.lowest_price` and `highest_price` as CNY totals for the entire stay across all requested rooms, never as nightly values. It must not quote `search_hotels.min_price` as a live bookable price. For multiple candidates it uses `batch_query_room_rates`, with no more than 20 hotel IDs per call and no more than three concurrent batch calls; it uses `query_room_rates` when only one hotel needs rates. It must use the latest `check_room_availability` result when creating a booking. Search, live-rate, availability, and booking tools share the repeated per-room occupancy fields `adults`, `children`, `children_ages`, and `room_count`. Before `create_booking`, the Agent must present the companion Skill's final booking-confirmation template and receive explicit confirmation. The template includes per-room adult/child occupancy, children's ages, check-in/out times from `get_hotel_detail`, any explicit `hotel.fees.mandatory` disclosure, the tax notice and the 7×24 customer-service contact.
+For an after-coupon budget omit both upstream price bounds and filter after preview. When filtering before coupons, send `search_hotels.lowest_price` and `highest_price` as CNY totals for the entire stay across all requested rooms, never as nightly values. It must not quote `search_hotels.min_price` as a live bookable price. For multiple candidates it uses `batch_query_room_rates`, with no more than 20 hotel IDs per call and no more than three concurrent batch calls; it uses `query_room_rates` when only one hotel needs rates. It must use the latest `check_room_availability` result when creating a booking. Search, live-rate, availability, and booking tools share the repeated per-room occupancy fields `adults`, `children`, `children_ages`, and `room_count`. Before `create_booking`, the Agent must present the companion Skill's final booking-confirmation template and receive explicit confirmation. The template includes per-room adult/child occupancy, children's ages, check-in/out times from `get_hotel_detail`, any explicit `hotel.fees.mandatory` disclosure, the tax notice and the 7×24 customer-service contact.
+
+## Coupon preview, booking, and payment amounts
+
+Signed-out users see pre-coupon prices. With the first quote of each search, show this localized invitation once: “Register or sign in to see available coupons. You may get a lower price.” Browsing continues without authentication. Obtain a key only for a requested coupon lookup or an authorized order action.
+
+Expose `query_available_coupons` with required arguments `hotel_id`, the checked `rate_code`, `check_in_date`, `check_out_date`, account-settlement `currency`, and the checked pre-coupon `total_price` for all rooms and nights. Its `data.coupons[]` contains `coupon_code`, major-unit `discount_amount` and `payable_amount`, `currency`, and `remaining_quantity`; `data.message` provides usage guidance. Return `coupons=[]` when none is eligible, not unavailable promotional coupons or invented `available`/`unavailableReasonCode` fields.
+
+In tool descriptions, identify amounts by their full paths. Both `query_available_coupons.data.coupons[].payable_amount` and `query_booking.data.payable_amount` are room charges after the discount and exclude processing fees. For Stripe, `pay_order.data.payable_amount` and the nested `pay_order.data.stripe_payment_fee.payable_amount` include the fee on that discounted room charge.
+
+This query may issue an eligible campaign coupon once per account/configuration, so it is not strictly read-only: use `readOnlyHint=false`, `idempotentHint=true`, and `destructiveHint=false`. Issuance and preview do not reserve quota. For Skill campaigns, `remaining_quantity` is shared quota minus reserved and redeemed uses, a snapshot at lookup. Do not reject an ordinary coupon returned with `remaining_quantity=0`.
+
+With a stored key, preview every matching quote used for comparison or display before ranking and applying the budget, unless the user declines coupons. Use the chosen coupon or the lowest eligible `payable_amount` and label it `After coupon`. Respect an explicitly pre-coupon budget or sort. An empty list uses the checked live price. If the user asked about discounts for this quote and its lookup succeeded with an empty list, say in the response language, “No coupons are currently available for this quote.” For a failed preview, label the price as before coupons and mark the coupon check unavailable.
+
+When the user explicitly declines coupons, list matching products at their original live rates from `query_room_rates` or `batch_query_room_rates`. For an immediately bookable list, keep products with `rate.is_on_request=false`. Skip coupon lookups and per-product availability checks while listing. Run `check_room_availability` under the current identity for the selected product before booking review, or when the user explicitly asks to verify a quote. Refresh coupons for the selected rate before final confirmation only if coupons are enabled, including after a signed-out user signs in to book.
+
+After the user confirms the chosen coupon and post-coupon room charge, `create_booking` adds `request_id` (1–64 bytes), `coupon_code`, and `expected_payable_amount`. The ID and expected amount are required when using a coupon. Keep `total_price` as the pre-coupon total. Successful creation returns `request_id`, `request_state=SUCCEEDED`, `total_price`, `discount_amount`, and `payable_amount` alongside the existing order fields. `replayed` is `true` when an idempotent retry returns an existing order; it is omitted on normal first success. Creation `status=confirmed` does not prove payment or hotel confirmation.
+
+The server must recheck eligibility, quota, and the confirmed amount. A mismatch rejects creation and requires a fresh preview and user confirmation. For the same attempt, reuse the ID and identical business parameters. Only explicit `FAILED_NO_ORDER` or authoritative reconciliation proving that no booking can still be created permits a fresh ID for a new attempt; allow at most one automatic new attempt and reconfirm changed terms. `PROCESSING`, `UNKNOWN`, timeouts, and ambiguous failures keep the original ID and exact request for at most two automatic retries, then stop automatic creation and reconcile the original attempt. Never switch IDs as a fallback for uncertainty or parameter conflicts. `SUCCEEDED` and `replayed=true` continue the existing order. An HTTP error, `ok=false`, MCP `isError=true`, `booking failed`, `CONFIRM_FAILED`, or an empty order lookup alone does not establish no order. Legacy requests without an ID retain the no-blind-retry rule.
+
+`query_booking` adds outer major-unit `discount_amount` and `payable_amount`, plus nullable `coupon_usage`. Its nested `coupon_usage.discount_amount` is in **minor units** (CNY 2000 = CNY 20). Coupon-use status is `0` unused, `1` reserved, or `2` redeemed; released `status=3` records are not returned as the current record. Reservation expiry alone does not establish release.
+
+The payment tool uses the order's bound discount without additional coupon arguments. Read coupon binding details from `query_booking.data.coupon_usage`.
+
+Use the amounts from the successful Stripe response. In `pay_order.data`, `order_amount` is the original room charge and `discount_amount` is the applied discount. Their difference should match the post-coupon room charge in `query_booking.data.payable_amount`. The Stripe fee applies to that room charge. Adding `stripe_payment_fee.fee_amount` once should give `pay_order.data.payable_amount` and, when returned, `stripe_payment_fee.payable_amount`. Both payment totals already include the fee. If fields are missing, use the current order and available payment breakdown to verify the total in the order currency. Withhold the link if the figures cannot be reconciled.
+
+Before order creation, a selected coupon's `coupons[].currency` confirms the coupon preview's transaction currency and must match the latest same-channel `check_room_availability.data.room_types[].rateInfos[].currencyCode`. If `coupons=[]`, use that checked `currencyCode`; an empty list provides no coupon currency. The coupon-query request itself must use the checked currency, because the response is not available yet. These tools do not expose a separate account-settlement-currency lookup, but authenticated room-rate and availability results, booking creation, and order queries return transaction currency. If these values conflict, refresh and resolve the discrepancy rather than guessing.
+
+Once an order exists, select payment methods from that order's current `query_booking.data.currency`, not a previous coupon preview. `微信支付`, `支付宝`, and `支付宝AI付` support only CNY orders; the currently supported option for non-CNY orders, including USD, is `Stripe`. Do not derive payment eligibility from response language, converted display prices, CNY search-budget filters, or the Stripe checkout page's optional display-currency selection.
+
+The complete new field contract, including coupon-use timestamps and record fields, is in [the companion parameter guide](skill/hotel-booking-ai/references/parameter_guide.md#mcp-tool-query_available_coupons).
 
 ## Meal and capacity field semantics
 
@@ -112,7 +143,7 @@ Tool input:
     "available": true,
     "display_to_user": true,
     "latest_version": "1.1.0",
-    "message": "TourMind Booking 1.1.0 has been released with an improved hotel-image experience.",
+    "message": "Version 1.1.0 adds coupon-aware hotel comparisons and shows the Stripe total after the room discount.",
     "release_source_url": "https://updates.tourmind.com/skills/booking/1.1.0"
   }
 }
@@ -161,16 +192,16 @@ When no update is available, return `available=false` and `display_to_user=false
 
 The development implementation must:
 
-- Expose the eleven tools and field contracts referenced by the companion Skill, including `check_skill_update` and `batch_query_room_rates`.
+- Expose the twelve tools and field contracts referenced by the companion Skill, including `check_skill_update`, `batch_query_room_rates`, and `query_available_coupons`.
 - Define `check_skill_update` as read-only and idempotent with one required semantic-version string: `current_version`.
 - Use `current_version` to determine whether an update is available. The internal version source and comparison implementation are development decisions.
 - Keep the check stateless. The Agent, not the server, controls the new-conversation and 24-hour call cadence.
 - Return `skill_update` as a top-level `check_skill_update` result field so the Agent can follow the update experience above.
-- Do not require the ten hotel and order tools to receive the Skill version.
+- Do not require the eleven hotel, coupon, and order tools to receive the Skill version.
 - Reject malformed `current_version` values with a concrete validation error.
 - Allow the release service to change `message` and `release_source_url` without requiring a local MCP connection change.
 - Allow `check_skill_update`, `search_location`, `search_hotels`, `get_hotel_detail`, `query_room_rates`, `batch_query_room_rates`, and `check_room_availability` without a connection credential or `user_key`.
-- Require `user_key` in the tool arguments for `create_booking`, `query_booking`, `cancel_booking`, and `pay_order`.
+- Require `user_key` in ordinary ToC tool arguments for `query_available_coupons`, `create_booking`, `query_booking`, `cancel_booking`, and `pay_order`. ToB/OAuth integrations resolve identity from their authorization and do not send `user_key`.
 - Allow public search and room-rate tools to return anonymous read-only `data.web_url` values; public results must work without `user_key`.
 - Accept `children` and `children_ages` as repeated per-room occupancy fields on hotel search, single/batch rate query, availability check, and booking tools. Require the age-array length to equal `children`, with every age from 0 through 17.
 - Implement `batch_query_room_rates` for 1–20 string hotel IDs with partial-success results, stable input order, structured item reasons, and a fixed server-side worker pool. One failed or empty item must not discard successful items.
