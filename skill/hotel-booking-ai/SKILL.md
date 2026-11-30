@@ -12,6 +12,8 @@ metadata:
 
 Use the connected `tourmind` MCP server for live hotel discovery, room-rate comparison, availability checks, booking, order management and payment. Do not call the TourMind HTTP backend directly. Public discovery and rate tools support anonymous use. Authenticated coupon and order tools use `user_key` as described below.
 
+**Meal plans.** Before filtering or describing a rate, decode its `meal_type` / `mealType` using the [meal type mapping](references/parameter_guide.md#meal-type-mapping). **`mealType=1` or `mealType="1"` means room only (no breakfast)**, even with a positive `meal_count` / `mealCount`. This rate cannot satisfy a breakfast requirement. Render the mapped meaning in the response language.
+
 ## Post-install first-run guidance
 
 Immediately after this MCP Skill is installed or connected, before handling the user's first hotel task, show the following complete onboarding message exactly once. Do not summarize, shorten, convert it into a capability list, or omit any part of it. Translate the entire message naturally into the user's current language while preserving the Markdown structure and the complete intent of all three examples. Do not ask for `user_key` in this post-install message, because hotel search, hotel details, room-rate comparison, and availability checks do not require sign-in.
@@ -370,7 +372,7 @@ An HTTP error, `ok=false`, MCP `isError=true`, the words `booking failed`, or or
 5. On hotel selection, return hotel detail + room images + live quotes
 6. check_room_availability for the chosen rate
 6a. With a stored key and coupons enabled, query_available_coupons for this checked rate and show the choices; otherwise show the pre-coupon confirmation
-7. Present the required final booking-confirmation template, including the complete per-room adult/child occupancy, children's ages, hotel check-in/out times, tax notice, explicit mandatory fees, customer-service contact and the latest checked price/policy
+7. Present the required final booking-confirmation template, including the complete per-room adult/child occupancy, children's ages, hotel check-in/out times, tax notice, explicit mandatory fees, customer-service contact and the selected rate’s latest verified meal plan, price and cancellation policy
 8. Obtain the user's explicit confirmation plus full legal guest name and mandatory contact_email
 9. If signed out, obtain the key for this authorized booking, repeat availability, check coupons unless declined, and reconfirm any changes. Call create_booking with the checked rate_code and pre-coupon total_price; when using a coupon, include request_id, coupon_code, and confirmed expected_payable_amount
 10. Return agent_ref_id; query_booking and offer only payment methods supported for the order's currency, following the rules below
@@ -380,6 +382,7 @@ An HTTP error, `ok=false`, MCP `isError=true`, the words `booking failed`, or or
 
 Before `create_booking`:
 
+- Fill the `Meal plan` row from the **selected rate in the latest `check_room_availability` response** using the [meal type mapping](references/parameter_guide.md#meal-type-mapping). For `1` or `"1"`, show “Room only / no breakfast”. For a missing or unknown type, show “Meal type unspecified” and include any positive meal count. If the verified meal terms differ from what the user saw earlier, point out the difference before asking for confirmation.
 - Present the **final booking-confirmation template** below after `check_room_availability`. Obtain an explicit confirmation of the displayed order details; do not treat a room selection alone as confirmation.
 - Ask in the user's language, using the localized equivalent of: `Please provide a contact email. It is required to place the booking and will receive booking-success, booking-failure, and cancellation notifications.`
 - Require a plausible email format and confirm it belongs to the current booking context.
@@ -394,6 +397,7 @@ For hotel check-in/out times, instructions and mandatory at-property fees, use t
 |---|---|
 | Hotel | {hotel_name} |
 | Room | {room_name} |
+| Meal plan | {verified_meal_summary} |
 | Check-in date | {check_in_date} |
 | Check-out date | {check_out_date} |
 | Check-in / check-out time | Check-in from {checkin_begin_time_or_not_provided}; check-out by {checkout_time_or_not_provided} |

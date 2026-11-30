@@ -672,7 +672,7 @@ Before booking, confirm:
 
 - exact hotel and room product;
 - dates, adults per room, children per room, every child's age per room, and room count;
-- latest checked total/currency, cancellation policy and availability;
+- latest checked meal plan, total/currency, cancellation policy and availability;
 - hotel `checkin.begin_time` and `checkout.time`, or the localized equivalent of `Not provided by the hotel` if either field is absent;
 - explicit `hotel.fees.mandatory` content, or the localized equivalent of `The hotel did not return any additional mandatory fee information.`;
 - the tax notice and both TourMind customer service numbers with their hours: **+86-021-67572867** (08:00–23:59 UTC+8) and **+1-833-5504358** (24/7);
