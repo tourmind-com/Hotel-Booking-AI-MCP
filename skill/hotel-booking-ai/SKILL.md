@@ -5,7 +5,7 @@ description: >
 license: MIT
 metadata:
   author: TourMind
-  version: "1.1.0"
+  version: "1.1.1"
 ---
 
 # Hotel Booking AI Skill (ToC MCP)
@@ -63,14 +63,14 @@ The current returned URLs carry the locale in the path `/zh-CN/skills/access`. F
 ## Non-negotiable rules
 
 1. Use only TourMind API data for hotels, coordinates, rooms, images, prices, policies and availability. Never fill gaps from memory or training data.
-2. Before the first hotel-search tool call, require a location, check-in date and check-out date. If adult count is omitted, use 1 adult per room and explicitly tell the user that the search assumes one guest; invite them to provide the guest count for multiple occupancy. Apply the safe defaults below instead of asking unnecessary questions.
-3. Treat `search_hotels.min_price` as a cached candidate signal only. Present a hotel as having a live rate product and quote a price only after `query_room_rates` or a successful `batch_query_room_rates` item returns a matching product. Describe inventory as immediately bookable only when that product has `is_on_request=false`.
+2. Before the first stay-based search or rate call, establish the location, dates and occupancy. For pre-booking hotel browsing, apply the [OTA price comparison](references/ota_price_comparison.md) rules before choosing occupancy defaults. Skip comparison when the user declines it, asks for TourMind only, or is proceeding with a booking, order lookup, cancellation or payment.
+3. Treat `search_hotels.min_price` as a cached candidate signal only. Present a hotel as having a live TourMind rate product and quote a TourMind price only after `query_room_rates` or a successful `batch_query_room_rates` item returns a matching product. Describe inventory as immediately bookable only when that product has `is_on_request=false`.
 4. Respect explicit radius, budget, star, occupancy and facility requirements as hard constraints. Never silently expand a hard radius or budget.
 5. Use upstream price bounds only for pre-coupon budgets (signed out, coupons declined, or explicitly requested). For signed-in coupon pricing, omit both bounds and apply the budget after preview. Every `search_hotels.lowest_price` and `search_hotels.highest_price` value **must be sent in CNY** and must represent the entire stay across all requested rooms, never a nightly value. If the user's budget is in another currency, obtain a current live exchange rate and convert each bound to CNY immediately before the search; never use a remembered, assumed, or stale rate. For a per-room nightly range, calculate `user_currency_bound × live_CNY_rate × night_count × room_count`. For one room over three nights at CNY 300–400 per night, send `lowest_price=900` and `highest_price=1200`. If the user explicitly gives a whole-trip total, convert that total to CNY when necessary but do not multiply it by nights or rooms again.
 6. Before every `create_booking`, require the guest's full legal name and a valid `contact_email`. Email is mandatory in this skill even if the backend accepts an omitted value. Never offer a skip option, invent an email or reuse an unconfirmed email. Do not collect a phone number.
 7. Interpret cancellation policies exactly as returned. `non_refundable` or `effective_non_refundable=true` means non-refundable. `free_cancel_before_deadline` means free cancellation only through its deadline.
 8. State in the final booking-confirmation template that the TourMind room price is tax included. Also state that a small number of destinations require hotels to collect city or tourism taxes at check-in; surface any explicit `hotel.fees.mandatory` disclosure separately, and do not invent an amount or charging basis. Stripe adds a separate 3.5% processing fee only when the user chooses Stripe.
-9. If any hotel, rate, booking, order or payment MCP tool call fails, report the exact error after the allowed retry. Do not substitute invented results or unrelated recommendations. A scheduled update-check failure follows the non-blocking rule below.
+9. If any hotel, rate, booking, order or payment MCP tool call fails, report the exact error after the allowed retry. Do not substitute invented results or unrelated recommendations. For an external comparison failure, follow the comparison module and retain verified TourMind results. A scheduled update-check failure follows the non-blocking rule below.
 
 ## MCP tools and authentication
 
@@ -84,6 +84,7 @@ Use only these `tourmind` MCP tools:
 | Get hotel details and images | `get_hotel_detail` |
 | Get live rooms and rates | `query_room_rates` |
 | Get live rooms and rates for up to 20 hotels | `batch_query_room_rates` |
+| Compare external OTA and official-site rates for one hotel | `query_ota_hotel_rates` |
 | Recheck rate and availability | `check_room_availability` |
 | Query available booking coupons | `query_available_coupons` |
 | Create booking | `create_booking` |
@@ -91,7 +92,7 @@ Use only these `tourmind` MCP tools:
 | Cancel booking | `cancel_booking` |
 | Start payment | `pay_order` |
 
-The ToC MCP connection itself is public. For anonymous browsing, call `check_skill_update`, `search_location`, `search_hotels`, `get_hotel_detail`, `query_room_rates`, `batch_query_room_rates`, and `check_room_availability` without `user_key`. Public hotel and room-rate tools may return an anonymous read-only `data.web_url`. Continue public browsing without asking the user to sign in. For a signed-in personal account, pass its stored `user_key` as a tool argument on every `search_hotels`, `query_room_rates`, `batch_query_room_rates`, and `check_room_availability` call, including when the user declines coupons. Omit it when signed out. The public `check_skill_update` tool takes only `current_version`.
+The ToC MCP connection itself is public. For anonymous browsing, call `check_skill_update`, `search_location`, `search_hotels`, `get_hotel_detail`, `query_room_rates`, `batch_query_room_rates`, `query_ota_hotel_rates`, and `check_room_availability` without `user_key`. Public hotel and room-rate tools may return an anonymous read-only `data.web_url`. Continue public browsing without asking the user to sign in. For a signed-in personal account, pass its stored `user_key` as a tool argument on every `search_hotels`, `query_room_rates`, `batch_query_room_rates`, `query_ota_hotel_rates`, and `check_room_availability` call, including when the user declines coupons. Omit it when signed out. The public `check_skill_update` tool takes only `current_version`.
 
 Before calling `query_available_coupons`, `create_booking`, `query_booking`, `cancel_booking`, or `pay_order`:
 
@@ -135,7 +136,7 @@ Do not ask for information that can be inferred safely. State every applied assu
 
 | Missing or vague input | Default behavior |
 |---|---|
-| `room_count` omitted | Use 1 room and disclose the assumed occupancy. If adult count is also omitted, use 1 adult for that room and tell the user: `I will search for 1 guest in 1 room; tell me if more people will stay.` Translate this message into the user's language. |
+| Occupancy omitted | Reuse occupancy already given or disclosed for this stay. For a new comparison with no established occupancy, use 1 room, 2 adults and 0 children for both TourMind and external prices. For other searches, default to 1 room and 1 adult per room. Tell the user the assumed occupancy and invite corrections. |
 | Children omitted | Use 0 children and an empty `children_ages` array. |
 | Date has no year | Use the next future occurrence in the user's timezone. Show the resolved `YYYY-MM-DD` dates. |
 | Relative date such as tonight or tomorrow | Resolve it to exact dates in the user's timezone. |
@@ -174,7 +175,7 @@ Pass the selected string `region_id` and resolved region name as `location_name`
 
 ### Exact hotel name
 
-Call `search_hotels` in keyword mode to resolve the hotel and coordinates. Use `get_hotel_detail` for static details and `query_room_rates` for live prices.
+Reuse the verified `hotel_id` for the named hotel. Use `search_hotels` in keyword mode only when its ID is missing. Answer informational questions from the hotel details, using `get_hotel_detail` for missing details. If dates are missing, give the available details and ask for the missing dates. Once the stay is known, use the occupancy the user specified or already saw for this stay before applying defaults. Reuse a still-valid TourMind quote for the same hotel, dates, occupancy, room count and account from `query_room_rates` or a successful `batch_query_room_rates` item. Query fresh room rates only when a matching current quote is missing. Include [OTA price comparison](references/ota_price_comparison.md) alongside the TourMind rates, even for a question about the property.
 
 ### Exact point or explicit nearby request
 
@@ -219,7 +220,7 @@ Region and nearby `search_hotels` calls return at most 20 candidates that have a
    - `is_on_request=true` is a request product whose inventory still needs supplier confirmation. It does not satisfy an explicit "immediately bookable" or "real-time availability" hard requirement; otherwise keep it eligible but rank it after immediately bookable options and label it clearly.
 5. If a required or preferred facility cannot be verified from search data, call `get_hotel_detail` for the relevant candidates before ranking it.
 6. Before filtering by an after-coupon budget, sorting by price, or selecting five, resolve prices for every otherwise matching quote as described in **Coupons before booking**. Apply the requested sort first; default to preference match, immediate bookability, distance, the applicable stay total, then cancellation flexibility.
-7. Select the five best verified hotels. If fewer than five qualify, show only the qualifying count; never pad the list with failures.
+7. Select the five best verified hotels. If fewer than five qualify, show only the qualifying count; never pad the list with failures. After ranking, apply [OTA price comparison](references/ota_price_comparison.md) to the first qualifying hotel only. If none qualifies, skip comparison.
 8. For each selected hotel, call `get_hotel_detail` to obtain its address, hero image, facilities and any explicitly returned fee disclosures.
 9. If the user asks for all returned results, show the complete original returned candidate pool; previously excluded candidates must remain available. Separate qualifying hotels from candidates that fail hard constraints, state every failed hard constraint for each candidate, and never describe a non-match as recommended. Verify live rates before quoting any additional hotel; for candidates without a matching live product, write the localized equivalent of `No matching live room or quote` instead of using cached `min_price`.
 
@@ -303,7 +304,7 @@ Adjust the sentence when fewer than five qualify or when all results are already
 
 ## Required hotel and room-detail response
 
-When the user chooses or asks about one hotel, call `get_hotel_detail` and `query_room_rates` and return the hotel summary, room images and matching live quotes together. Do not wait for separate follow-up questions.
+When the user chooses or asks about one hotel while browsing, follow the exact-hotel workflow above. Return available details and room images together with the current matching quotes and comparison when stay inputs are complete.
 
 If `query_room_rates.data.web_url` is returned, show it as a clickable read-only hotel and room-rate page. The linked page only displays hotel details and room quotes. It does not support price verification, booking, payment, `/book/*`, order management, finance or account management. Continue those actions in the current AI conversation through the `tourmind` MCP tools. If no link is returned, continue with the room-rate response and do not require sign-in.
 

@@ -17,7 +17,7 @@ Use the public production endpoint without connection headers:
 }
 ```
 
-The MCP connection is public and contains only the endpoint and transport type. Do not add bearer credentials, `user_key`, or the Hotel Booking AI Skill version to connection headers. Coupon and order tools require `user_key` in tool arguments. For a signed-in personal account, pass its stored `user_key` as a tool argument on every `search_hotels`, `query_room_rates`, `batch_query_room_rates`, and `check_room_availability` call, including when the user declines coupons. Omit it when signed out. The public `check_skill_update` tool takes only `current_version`.
+The MCP connection is public and contains only the endpoint and transport type. Do not add bearer credentials, `user_key`, or the Hotel Booking AI Skill version to connection headers. Coupon and order tools require `user_key` in tool arguments. For a signed-in personal account, pass its stored `user_key` as a tool argument on every `search_hotels`, `query_room_rates`, `batch_query_room_rates`, `query_ota_hotel_rates`, and `check_room_availability` call, including when the user declines coupons. Omit it when signed out. The public `check_skill_update` tool takes only `current_version`.
 
 ## User-visible tools
 
@@ -29,6 +29,7 @@ The MCP connection is public and contains only the endpoint and transport type. 
 | `get_hotel_detail` | Read | View hotel details, facilities, fees, and images |
 | `query_room_rates` | Read | Get live room products, rates, meals, and cancellation terms |
 | `batch_query_room_rates` | Read | Get live room products for up to 20 hotels with partial-success results |
+| `query_ota_hotel_rates` | Read | Get available OTA and official hotel website prices for one hotel and stay |
 | `check_room_availability` | Read | Recheck the selected room and price before booking |
 | `query_available_coupons` | Coupon entitlement / preview | Query eligible coupons and post-coupon room charges; may issue entitlement, but does not reserve quota |
 | `create_booking` | Write | Create a booking after explicit confirmation |
@@ -56,6 +57,10 @@ query_booking / cancel_booking
 ```
 
 For an after-coupon budget omit both upstream price bounds and filter after preview. When filtering before coupons, send `search_hotels.lowest_price` and `highest_price` as CNY totals for the entire stay across all requested rooms, never as nightly values. It must not quote `search_hotels.min_price` as a live bookable price. For multiple candidates it uses `batch_query_room_rates`, with no more than 20 hotel IDs per call and no more than three concurrent batch calls; it uses `query_room_rates` when only one hotel needs rates. It must use the latest `check_room_availability` result when creating a booking. Search, live-rate, availability, and booking tools share the repeated per-room occupancy fields `adults`, `children`, `children_ages`, and `room_count`. Before `create_booking`, the Agent must present the companion Skill's final booking-confirmation template and receive explicit confirmation. The template includes per-room adult/child occupancy, children's ages, check-in/out times from `get_hotel_detail`, any explicit `hotel.fees.mandatory` disclosure, the tax notice and the 7×24 customer-service contact.
+
+## External hotel price comparison
+
+Compare the first qualifying hotel after ranking, or the hotel the traveler selects. Use `query_ota_hotel_rates` for external stay totals and source links. Match the dates, room count, adults and children to the TourMind room quote. If the tool or occupancy is unavailable, keep the TourMind result. See the [comparison workflow](skill/hotel-booking-ai/references/ota_price_comparison.md) for inputs, returned fields and display rules.
 
 ## Coupon preview, booking, and payment amounts
 
@@ -142,9 +147,9 @@ Tool input:
   "skill_update": {
     "available": true,
     "display_to_user": true,
-    "latest_version": "1.1.0",
-    "message": "Version 1.1.0 adds coupon-aware hotel comparisons and shows the Stripe total after the room discount.",
-    "release_source_url": "https://updates.tourmind.com/skills/booking/1.1.0"
+    "latest_version": "1.1.1",
+    "message": "Version 1.1.1 compares the TourMind stay total with available OTA and hotel website prices for the first qualifying hotel or a hotel you select.",
+    "release_source_url": "https://updates.tourmind.com/skills/booking/1.1.1"
   }
 }
 ```
@@ -192,15 +197,15 @@ When no update is available, return `available=false` and `display_to_user=false
 
 The development implementation must:
 
-- Expose the twelve tools and field contracts referenced by the companion Skill, including `check_skill_update`, `batch_query_room_rates`, and `query_available_coupons`.
+- Expose the thirteen tools and field contracts listed above.
 - Define `check_skill_update` as read-only and idempotent with one required semantic-version string: `current_version`.
 - Use `current_version` to determine whether an update is available. The internal version source and comparison implementation are development decisions.
 - Keep the check stateless. The Agent, not the server, controls the new-conversation and 24-hour call cadence.
 - Return `skill_update` as a top-level `check_skill_update` result field so the Agent can follow the update experience above.
-- Do not require the eleven hotel, coupon, and order tools to receive the Skill version.
+- Do not require the twelve hotel, coupon, and order tools to receive the Skill version.
 - Reject malformed `current_version` values with a concrete validation error.
 - Allow the release service to change `message` and `release_source_url` without requiring a local MCP connection change.
-- Allow `check_skill_update`, `search_location`, `search_hotels`, `get_hotel_detail`, `query_room_rates`, `batch_query_room_rates`, and `check_room_availability` without a connection credential or `user_key`.
+- Allow `check_skill_update`, `search_location`, `search_hotels`, `get_hotel_detail`, `query_room_rates`, `batch_query_room_rates`, `query_ota_hotel_rates`, and `check_room_availability` without a connection credential or `user_key`.
 - Require `user_key` in ordinary ToC tool arguments for `query_available_coupons`, `create_booking`, `query_booking`, `cancel_booking`, and `pay_order`. ToB/OAuth integrations resolve identity from their authorization and do not send `user_key`.
 - Allow public search and room-rate tools to return anonymous read-only `data.web_url` values; public results must work without `user_key`.
 - Accept `children` and `children_ages` as repeated per-room occupancy fields on hotel search, single/batch rate query, availability check, and booking tools. Require the age-array length to equal `children`, with every age from 0 through 17.
@@ -217,5 +222,6 @@ Server framework, hosting, deployment commands, key storage, retry implementatio
 skill/hotel-booking-ai/
 ├── SKILL.md
 └── references/
-    └── parameter_guide.md
+    ├── parameter_guide.md
+    └── ota_price_comparison.md
 ```

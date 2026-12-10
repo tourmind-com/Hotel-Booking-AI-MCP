@@ -19,9 +19,9 @@ Use this reference when building TourMind requests, resolving POIs, selecting ca
 
 - Call the connected `tourmind` MCP tools; do not call the HTTP backend directly.
 - The ToC MCP connection is public. Do not add connection headers or credentials.
-- For anonymous browsing, call `check_skill_update`, `search_location`, `search_hotels`, `get_hotel_detail`, `query_room_rates`, `batch_query_room_rates`, and `check_room_availability` without `user_key`.
+- For anonymous browsing, call `check_skill_update`, `search_location`, `search_hotels`, `get_hotel_detail`, `query_room_rates`, `batch_query_room_rates`, `query_ota_hotel_rates`, and `check_room_availability` without `user_key`.
 - Require `user_key` from `{baseDir}/user_key.txt` for `query_available_coupons`, `create_booking`, `query_booking`, `cancel_booking`, and `pay_order`. Public hotel and room-rate tools may return anonymous read-only `data.web_url` values.
-- For a signed-in personal account, pass its stored `user_key` as a tool argument on every `search_hotels`, `query_room_rates`, `batch_query_room_rates`, and `check_room_availability` call, including when the user declines coupons. Omit it when signed out. The public `check_skill_update` tool takes only `current_version`.
+- For a signed-in personal account, pass its stored `user_key` as a tool argument on every `search_hotels`, `query_room_rates`, `batch_query_room_rates`, `query_ota_hotel_rates`, and `check_room_availability` call, including when the user declines coupons. Omit it when signed out. The public `check_skill_update` tool takes only `current_version`.
 - Use the exact `metadata.version` value declared in the YAML frontmatter of `SKILL.md`.
 - Send that version as `current_version` only to `check_skill_update`; hotel, rate, booking, order, cancellation, and payment tools do not receive a Skill version.
 - `search_hotels.lowest_price` and `search_hotels.highest_price` **MUST be sent in CNY**. Convert any non-CNY user budget with a current live exchange rate before constructing the request.
@@ -67,9 +67,9 @@ The update tool may return:
   "skill_update": {
     "available": true,
     "display_to_user": true,
-    "latest_version": "1.1.0",
-    "message": "Version 1.1.0 adds coupon-aware hotel comparisons and shows the Stripe total after the room discount.",
-    "release_source_url": "https://updates.tourmind.com/skills/booking/1.1.0"
+    "latest_version": "1.1.1",
+    "message": "Version 1.1.1 compares the TourMind stay total with available OTA and hotel website prices for the first qualifying hotel or a hotel you select.",
+    "release_source_url": "https://updates.tourmind.com/skills/booking/1.1.1"
   }
 }
 ```
@@ -115,7 +115,7 @@ Before a coupon or order tool, read `{baseDir}/user_key.txt`. If it is absent or
 - Resolve relative dates in the user's timezone and show the exact dates used.
 - For a date without a year, use the next future occurrence and disclose the assumption.
 - Default `room_count` to 1 when omitted.
-- If `adults` is also omitted, default to 1 adult per room. Tell the user that the search uses 1 guest in 1 room and invite them to provide the guest count if multiple people will stay. Translate this notice into the user's language.
+- Preserve occupancy already given or disclosed for this stay. For a new [OTA price comparison](ota_price_comparison.md) with no established occupancy, use 1 room, 2 adults and 0 children across both queries. For other searches, default a missing adult count to 1 per room. Disclose occupancy assumptions in the user's language.
 - Preserve any adult count the user already provided; never replace it with the default.
 - `adults` means adults per room, not the total across all rooms.
 - Default `children` to 0 and `children_ages` to `[]` when omitted.
@@ -399,6 +399,10 @@ Within each request, the server uses a fixed four-worker pool and preserves inpu
 ```
 
 `matched` counts hotels with products, `empty` counts successful `no_matching_live_room` results, and `failed` counts per-hotel errors. The documented rate-query `reason` codes apply to each `data.results[]` item independently. Keep successful items when another item fails. Each successful item may include that hotel's anonymous read-only `data.web_url`; apply **Returned result-page URL language** before showing it. Do not call individual `query_room_rates` merely to replace a missing, empty, or failed batch item; preserve the item status and handle its `reason` truthfully.
+
+### MCP tool `query_ota_hotel_rates`
+
+Use the [OTA price comparison reference](ota_price_comparison.md) for this tool’s occupancy limits, request fields, returned offers and display rules.
 
 ### MCP tool `check_room_availability`
 

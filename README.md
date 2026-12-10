@@ -12,7 +12,8 @@ Hotel-Booking-AI-MCP/
     └── hotel-booking-ai/
         ├── SKILL.md
         └── references/
-            └── parameter_guide.md
+            ├── parameter_guide.md
+            └── ota_price_comparison.md
 ```
 
 - `skill/hotel-booking-ai/` defines the Agent's hotel-search, live-rate, booking, payment, order-management, and update behavior.
@@ -33,9 +34,11 @@ Use the public production endpoint without connection headers:
 }
 ```
 
-The MCP connection itself is public. `check_skill_update`, hotel search, hotel detail, single-hotel rates, batch rates, and availability checks require no `user_key`. Without a key, the companion Skill shows the live room price and mentions that signing in may unlock a discount. With a stored key, it checks matching quotes for coupons before comparing prices unless the user declines coupons. Users who decline see the original live rates and can select one for verification. Coupon and order tools receive `user_key` through tool arguments.
+The MCP connection itself is public. `check_skill_update`, hotel search, hotel detail, single-hotel rates, batch rates, external price comparisons, and availability checks require no `user_key`. Without a key, the companion Skill shows the live room price and mentions that signing in may unlock a discount. With a stored key, it checks matching quotes for coupons before comparing prices unless the user declines coupons. Users who decline see the original live rates and can select one for verification. Coupon and order tools receive `user_key` through tool arguments.
 
 ## Product model
+
+The companion Skill compares the TourMind stay total with available online travel agency (OTA) and official hotel website prices for the first qualifying hotel in a search or a hotel the traveler selects. Each offer links to its source. See the [comparison workflow](skill/hotel-booking-ai/references/ota_price_comparison.md).
 
 The ToC MCP and ToB MCP use the same hotel discovery, Google POI resolution, candidate verification, live-rate ranking, image, cancellation, tax, payment, and error-handling prompts wherever their product behavior is identical.
 
@@ -45,7 +48,7 @@ The ToC variant differs only where the product differs:
 |---|---|
 | MCP endpoint | `https://api.tourmind.com/mcp/toc` |
 | Connection authentication | Public connection; no headers |
-| Discovery and availability | Open to anonymous users. Signed-in hotel searches, single/batch room rates and availability checks use the current account’s key as a tool argument. |
+| Discovery and availability | Open to anonymous users. Signed-in hotel searches, single/batch room rates, external price comparisons and availability checks use the current account’s key as a tool argument. |
 | Coupon queries, booking and order operations | Require `user_key` from `user_key.txt` |
 | Read-only `web_url` | Optional anonymous result returned by hotel-search or room-rate tools; no sign-in required; the companion Skill localizes the result-page URL to the user's language |
 
@@ -65,7 +68,7 @@ The Agent sends `metadata.version` only to `check_skill_update` when an update c
 
 ## Development handoff
 
-The server implementation must satisfy `Hotel Booking AI MCP-FORMAT.md`, including all twelve tools referenced by the companion Skill and authenticated `query_available_coupons`. Transport framework, hosting, deployment, internal forwarding, and release infrastructure are outside this package.
+The server implementation must satisfy `Hotel Booking AI MCP-FORMAT.md`, including the thirteen tools referenced by the companion Skill. Transport framework, hosting, deployment, internal forwarding, and release infrastructure are outside this package.
 
 ## TourMind hotel booking ecosystem
 
