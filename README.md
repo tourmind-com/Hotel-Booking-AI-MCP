@@ -38,7 +38,7 @@ The MCP connection itself is public. `check_skill_update`, hotel search, hotel d
 
 ## Product model
 
-The companion Skill compares the TourMind stay total with available online travel agency (OTA) and official hotel website prices for the first qualifying hotel in a search or a hotel the traveler selects. Each offer links to its source. See the [comparison workflow](skill/hotel-booking-ai/references/ota_price_comparison.md).
+The companion Skill compares the TourMind stay total with available online travel agency (OTA) and official hotel website prices for every matching hotel displayed and each hotel the traveler selects. It converts offers into the traveler’s display currency and retains the original quotes. Each offer links to its source. See the [comparison workflow](skill/hotel-booking-ai/references/ota_price_comparison.md).
 
 The ToC MCP and ToB MCP use the same hotel discovery, Google POI resolution, candidate verification, live-rate ranking, image, cancellation, tax, payment, and error-handling prompts wherever their product behavior is identical.
 

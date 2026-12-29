@@ -67,9 +67,9 @@ The update tool may return:
   "skill_update": {
     "available": true,
     "display_to_user": true,
-    "latest_version": "1.1.1",
-    "message": "Version 1.1.1 compares the TourMind stay total with available OTA and hotel website prices for the first qualifying hotel or a hotel you select.",
-    "release_source_url": "https://updates.tourmind.com/skills/booking/1.1.1"
+    "latest_version": "1.1.2",
+    "message": "Version 1.1.2 compares full-stay prices for every matching hotel shown and converts them to your display currency.",
+    "release_source_url": "https://updates.tourmind.com/skills/booking/1.1.2"
   }
 }
 ```

@@ -60,7 +60,7 @@ For an after-coupon budget omit both upstream price bounds and filter after prev
 
 ## External hotel price comparison
 
-Compare the first qualifying hotel after ranking, or the hotel the traveler selects. Use `query_ota_hotel_rates` for external stay totals and source links. Match the dates, room count, adults and children to the TourMind room quote. If the tool or occupancy is unavailable, keep the TourMind result. See the [comparison workflow](skill/hotel-booking-ai/references/ota_price_comparison.md) for inputs, returned fields and display rules.
+Automatically compare every displayed match after ranking and any hotel the traveler selects, even without a price question. Convert the original totals to the user’s requested currency, or default to CNY for Chinese requests and USD otherwise. Use `query_ota_hotel_rates` for external stay totals and source links. Match the dates, room count, adults and children to the TourMind room quote. If the tool or occupancy is unavailable, keep the TourMind result. See the [comparison workflow](skill/hotel-booking-ai/references/ota_price_comparison.md) for inputs, returned fields and display rules.
 
 ## Coupon preview, booking, and payment amounts
 
@@ -147,9 +147,9 @@ Tool input:
   "skill_update": {
     "available": true,
     "display_to_user": true,
-    "latest_version": "1.1.1",
-    "message": "Version 1.1.1 compares the TourMind stay total with available OTA and hotel website prices for the first qualifying hotel or a hotel you select.",
-    "release_source_url": "https://updates.tourmind.com/skills/booking/1.1.1"
+    "latest_version": "1.1.2",
+    "message": "Version 1.1.2 compares full-stay prices for every matching hotel shown and converts them to your display currency.",
+    "release_source_url": "https://updates.tourmind.com/skills/booking/1.1.2"
   }
 }
 ```

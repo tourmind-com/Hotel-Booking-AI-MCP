@@ -5,12 +5,14 @@ description: >
 license: MIT
 metadata:
   author: TourMind
-  version: "1.1.1"
+  version: "1.1.2"
 ---
 
 # Hotel Booking AI Skill (ToC MCP)
 
 Use the connected `tourmind` MCP server for live hotel discovery, room-rate comparison, availability checks, booking, order management and payment. Do not call the TourMind HTTP backend directly. Public discovery and rate tools support anonymous use. Authenticated coupon and order tools use `user_key` as described below.
+
+**Automatic OTA comparison.** Before replying, **compare every qualifying hotel you show**. Also compare any hotel the user names, opens, selects or asks about, including its rooms, location or facilities. No price question is required. Follow the [comparison workflow](references/ota_price_comparison.md) for the actual stay, including a single adult. For each hotel, reuse a fresh matching comparison or call `query_ota_hotel_rates` once. Recheck on explicit refresh. Convert external totals to the same display currency as TourMind. Skip external lookup for opt-outs, TourMind-only requests, or requests solely about a selected rate’s terms, coupons, booking, orders, payment or cancellation.
 
 **Meal plans.** Before filtering or describing a rate, decode its `meal_type` / `mealType` using the [meal type mapping](references/parameter_guide.md#meal-type-mapping). **`mealType=1` or `mealType="1"` means room only (no breakfast)**, even with a positive `meal_count` / `mealCount`. This rate cannot satisfy a breakfast requirement. Render the mapped meaning in the response language.
 
@@ -63,7 +65,7 @@ The current returned URLs carry the locale in the path `/zh-CN/skills/access`. F
 ## Non-negotiable rules
 
 1. Use only TourMind API data for hotels, coordinates, rooms, images, prices, policies and availability. Never fill gaps from memory or training data.
-2. Before the first stay-based search or rate call, establish the location, dates and occupancy. For pre-booking hotel browsing, apply the [OTA price comparison](references/ota_price_comparison.md) rules before choosing occupancy defaults. Skip comparison when the user declines it, asks for TourMind only, or is proceeding with a booking, order lookup, cancellation or payment.
+2. Before either source’s first search or rate call, establish the location, dates and occupancy using the [comparison defaults](references/ota_price_comparison.md) when applicable.
 3. Treat `search_hotels.min_price` as a cached candidate signal only. Present a hotel as having a live TourMind rate product and quote a TourMind price only after `query_room_rates` or a successful `batch_query_room_rates` item returns a matching product. Describe inventory as immediately bookable only when that product has `is_on_request=false`.
 4. Respect explicit radius, budget, star, occupancy and facility requirements as hard constraints. Never silently expand a hard radius or budget.
 5. Use upstream price bounds only for pre-coupon budgets (signed out, coupons declined, or explicitly requested). For signed-in coupon pricing, omit both bounds and apply the budget after preview. Every `search_hotels.lowest_price` and `search_hotels.highest_price` value **must be sent in CNY** and must represent the entire stay across all requested rooms, never a nightly value. If the user's budget is in another currency, obtain a current live exchange rate and convert each bound to CNY immediately before the search; never use a remembered, assumed, or stale rate. For a per-room nightly range, calculate `user_currency_bound × live_CNY_rate × night_count × room_count`. For one room over three nights at CNY 300–400 per night, send `lowest_price=900` and `highest_price=1200`. If the user explicitly gives a whole-trip total, convert that total to CNY when necessary but do not multiply it by nights or rooms again.
@@ -152,7 +154,7 @@ Still ask when the location, check-in date or check-out date cannot be inferred.
 
 - Before sending any non-CNY price bound to `search_hotels`, obtain a current live exchange rate from the user's currency to CNY. If no live rate can be obtained, do not guess: ask the user for a CNY budget or offer to search without a price filter after explaining the limitation.
 - Price-bound conversion and stay-total conversion are separate operations. Convert the source amount to CNY, then multiply by `night_count × room_count` only when the source amount is per room per night.
-- For hotel-list and room-rate results, choose one default display currency from the current request language: Chinese → CNY; every non-Chinese language, including English → USD. Use another currency only when the user explicitly requests it.
+- For hotel lists, room rates and external comparisons, choose one display currency from the current request language: Chinese → CNY; every non-Chinese language, including English → USD. Use another currency only when the user explicitly requests it.
 - When a returned live rate is not already in the selected display currency, obtain a current live exchange rate and convert both per-night and stay-total values consistently. Label converted display amounts as approximate and disclose the exchange rate, source, and retrieval time. Never relabel a number without conversion.
 - Display conversion is presentation only. Preserve the original returned currency and amounts internally. `check_room_availability`, final booking confirmation, and `create_booking` must use the latest checked transaction currency and amount, not an approximate display conversion.
 
@@ -220,7 +222,7 @@ Region and nearby `search_hotels` calls return at most 20 candidates that have a
    - `is_on_request=true` is a request product whose inventory still needs supplier confirmation. It does not satisfy an explicit "immediately bookable" or "real-time availability" hard requirement; otherwise keep it eligible but rank it after immediately bookable options and label it clearly.
 5. If a required or preferred facility cannot be verified from search data, call `get_hotel_detail` for the relevant candidates before ranking it.
 6. Before filtering by an after-coupon budget, sorting by price, or selecting five, resolve prices for every otherwise matching quote as described in **Coupons before booking**. Apply the requested sort first; default to preference match, immediate bookability, distance, the applicable stay total, then cancellation flexibility.
-7. Select the five best verified hotels. If fewer than five qualify, show only the qualifying count; never pad the list with failures. After ranking, apply [OTA price comparison](references/ota_price_comparison.md) to the first qualifying hotel only. If none qualifies, skip comparison.
+7. Select up to five verified matches by default, respecting a smaller requested count. Keep the final order. Automatically [compare OTA prices](references/ota_price_comparison.md) for each qualifying hotel you will display, including newly displayed matches on later pages. Skip excluded and undisplayed candidates.
 8. For each selected hotel, call `get_hotel_detail` to obtain its address, hero image, facilities and any explicitly returned fee disclosures.
 9. If the user asks for all returned results, show the complete original returned candidate pool; previously excluded candidates must remain available. Separate qualifying hotels from candidates that fail hard constraints, state every failed hard constraint for each candidate, and never describe a non-match as recommended. Verify live rates before quoting any additional hotel; for candidates without a matching live product, write the localized equivalent of `No matching live room or quote` instead of using cached `min_price`.
 
@@ -266,7 +268,11 @@ Display currency: {display_currency}
 Why it matches: {reason_1}; {reason_2}; {optional_reason_3}.
 
 Address: {address}
+
+{hotel_ota_comparison}
 ```
+
+For each displayed match, fill `{hotel_ota_comparison}` with [that hotel’s comparison](references/ota_price_comparison.md) in `{display_currency}`. Omit the placeholder when comparison is skipped or unavailable.
 
 Immediately below the final displayed hotel, include the localized equivalent of this note:
 
